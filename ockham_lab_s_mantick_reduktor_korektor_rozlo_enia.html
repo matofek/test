@@ -1,0 +1,1737 @@
+<!DOCTYPE html>
+<html lang="sk" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OCKHAM // LAB — Sémantický reduktor & Korektor rozloženia</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        ockham: {
+                            bg: '#0d0e11',
+                            panel: '#13151a',
+                            surface: '#1a1d24',
+                            border: '#262930',
+                            text: '#f2f2ee',
+                            muted: '#858a96',
+                            accent: '#ff3b00',
+                            cyan: '#00e5ff',
+                            warn: '#ffb800',
+                            ok: '#10b981'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            background-color: #0d0e11;
+            color: #f2f2ee;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        /* Technical sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            background: #262930;
+            border-radius: 2px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #ff3b00;
+            border: 1px solid #f2f2ee;
+            border-radius: 2px;
+            cursor: pointer;
+            transition: transform 0.1s ease, background-color 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            background: #00e5ff;
+        }
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #13151a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #262930;
+            border-radius: 2px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #ff3b00;
+        }
+        .tech-grid-bg {
+            background-size: 28px 28px;
+            background-image: 
+                linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+        }
+        .artboard-frame {
+            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.12);
+        }
+        .mode-btn.active {
+            background-color: #1a1d24;
+            border-color: #ff3b00;
+            color: #f2f2ee;
+        }
+        .mode-btn.active .mode-badge {
+            background-color: #ff3b00;
+            color: #ffffff;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+    <!-- HEADER BAR -->
+    <header class="h-12 bg-ockham-panel border-b border-ockham-border px-4 flex items-center justify-between shrink-0 z-20">
+        <div class="flex items-center space-x-4">
+            <div class="flex items-center space-x-2">
+                <span class="inline-block w-2.5 h-2.5 bg-ockham-accent"></span>
+                <h1 class="font-mono font-bold text-sm tracking-wider uppercase text-ockham-text">
+                    OCKHAM // LAB <span class="text-ockham-muted font-normal">v2.0</span>
+                </h1>
+            </div>
+            <span class="hidden md:inline-block text-xs font-mono text-ockham-muted border-l border-ockham-border pl-4">
+                Sémantický reduktor, neuro-vizuálna analýza &amp; korektor rozloženia
+            </span>
+        </div>
+
+        <!-- Quick Telemetry Strip -->
+        <div class="flex items-center space-x-3 font-mono text-xs">
+            <div class="hidden sm:flex bg-ockham-surface px-2.5 py-1 rounded border border-ockham-border items-center space-x-2">
+                <span class="text-ockham-muted">ROZMER:</span>
+                <span id="hdr-dimensions" class="text-ockham-text font-semibold">600 × 840 px</span>
+            </div>
+            <div class="bg-ockham-surface px-2.5 py-1 rounded border border-ockham-border flex items-center space-x-2">
+                <span class="text-ockham-muted">SKÓRE ČISTOTY:</span>
+                <span id="hdr-score" class="text-ockham-cyan font-bold">-- / 100</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- LEFT SIDEBAR: INPUTS, MODES & PARAMETERS -->
+        <aside class="w-full lg:w-80 bg-ockham-panel border-b lg:border-b-0 lg:border-r border-ockham-border flex flex-col overflow-y-auto shrink-0 z-10">
+
+            <!-- 01. ZDROJOVÝ FORMÁT (UPLOAD & PRESETS) -->
+            <div class="p-4 border-b border-ockham-border space-y-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-ockham-accent">01 // Zdrojový Návrh</h2>
+                    <span class="font-mono text-[10px] text-ockham-muted">Plagát / Obálka</span>
+                </div>
+
+                <!-- Drag & Drop / Upload Button -->
+                <label id="drop-zone" class="block w-full bg-ockham-surface hover:bg-ockham-border/60 border border-dashed border-ockham-border hover:border-ockham-cyan rounded p-3 text-center cursor-pointer transition">
+                    <div class="font-mono text-xs text-ockham-cyan font-bold">+ Nahrať vlastný návrh</div>
+                    <div class="font-mono text-[10px] text-ockham-muted mt-0.5">Pretiahni PNG, JPG, WebP alebo klikni</div>
+                    <input type="file" id="input-file" accept="image/*" class="hidden">
+                </label>
+
+                <!-- Built-in Procedural Test Layouts -->
+                <div>
+                    <label class="block font-mono text-[10px] text-ockham-muted mb-1">TESTOVACIE ETALÓNY (PROCEDURÁLNE)</label>
+                    <select id="select-sample" class="w-full bg-ockham-surface border border-ockham-border rounded px-2.5 py-1.5 font-mono text-xs text-ockham-text focus:outline-none focus:border-ockham-accent">
+                        <option value="swiss" selected>A // Švajčiarsky plagát (Vyvážený)</option>
+                        <option value="clutter">B // Preplnený leták (Vizuálny šum &amp; tangenty)</option>
+                        <option value="typo">C // Typografická obálka (Vysoký kontrast)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 02. ANALYTICKÉ VRSTVY (4 MODES) -->
+            <div class="p-4 border-b border-ockham-border space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-ockham-accent">02 // Diagnostická Vrstva</h2>
+                    <span class="font-mono text-[10px] text-ockham-muted">Klávesy 1–4</span>
+                </div>
+
+                <div class="space-y-1.5">
+                    <button data-mode="saliency" class="mode-btn active w-full text-left bg-ockham-surface/50 hover:bg-ockham-surface border border-ockham-border rounded p-2.5 transition flex items-start space-x-2.5">
+                        <span class="mode-badge font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-ockham-border text-ockham-muted shrink-0">01</span>
+                        <div>
+                            <div class="font-mono text-xs font-bold">Saliency &amp; Sakadická dráha</div>
+                            <div class="font-mono text-[10px] text-ockham-muted leading-tight mt-0.5">Mapa prvej pozornosti (0,5 s) + 4 body fixácie oka</div>
+                        </div>
+                    </button>
+
+                    <button data-mode="fovea" class="mode-btn w-full text-left bg-ockham-surface/50 hover:bg-ockham-surface border border-ockham-border rounded p-2.5 transition flex items-start space-x-2.5">
+                        <span class="mode-badge font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-ockham-border text-ockham-muted shrink-0">02</span>
+                        <div>
+                            <div class="font-mono text-xs font-bold">Foveálny kužeľ &amp; Periféria</div>
+                            <div class="font-mono text-[10px] text-ockham-muted leading-tight mt-0.5">2° ostré videnie vs. periférny rozpad a test z diaľky</div>
+                        </div>
+                    </button>
+
+                    <button data-mode="notan" class="mode-btn w-full text-left bg-ockham-surface/50 hover:bg-ockham-surface border border-ockham-border rounded p-2.5 transition flex items-start space-x-2.5">
+                        <span class="mode-badge font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-ockham-border text-ockham-muted shrink-0">03</span>
+                        <div>
+                            <div class="font-mono text-xs font-bold">Notan &amp; Geometrická redukcia</div>
+                            <div class="font-mono text-[10px] text-ockham-muted leading-tight mt-0.5">Ockhamova britva: hmoty, obálky a optické ťažisko</div>
+                        </div>
+                    </button>
+
+                    <button data-mode="tension" class="mode-btn w-full text-left bg-ockham-surface/50 hover:bg-ockham-surface border border-ockham-border rounded p-2.5 transition flex items-start space-x-2.5">
+                        <span class="mode-badge font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-ockham-border text-ockham-muted shrink-0">04</span>
+                        <div>
+                            <div class="font-mono text-xs font-bold">Tenzia, Tangenty &amp; Entropia</div>
+                            <div class="font-mono text-[10px] text-ockham-muted leading-tight mt-0.5">Detekcia vizuálneho šumu a konfliktov pri oreze</div>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 03. KALIBRÁCIA AKTUÁLNEHO REŽIMU -->
+            <div class="p-4 space-y-3 flex-1">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-ockham-cyan">03 // Kalibrácia Snímača</h2>
+                    <span id="active-mode-tag" class="font-mono text-[10px] text-ockham-muted">MODE 01</span>
+                </div>
+
+                <!-- Universal Blend / Original Comparison -->
+                <div>
+                    <div class="flex justify-between font-mono text-[11px] mb-1">
+                        <span class="text-ockham-muted">Prekrytie analýzy (Overlay)</span>
+                        <span id="val-opacity" class="text-ockham-text">85 %</span>
+                    </div>
+                    <input type="range" id="slider-opacity" min="0" max="100" value="85">
+                </div>
+
+                <!-- Mode 01 Specific Controls -->
+                <div id="ctrl-saliency" class="space-y-2.5 pt-2 border-t border-ockham-border/60">
+                    <div>
+                        <div class="flex justify-between font-mono text-[11px] mb-1">
+                            <span class="text-ockham-muted">Váha farebného kontrastu</span>
+                            <span id="val-sal-color" class="text-ockham-text">1.2×</span>
+                        </div>
+                        <input type="range" id="slider-sal-color" min="0.2" max="2.5" step="0.1" value="1.2">
+                    </div>
+                    <label class="flex items-center space-x-2 font-mono text-xs text-ockham-text cursor-pointer pt-1">
+                        <input type="checkbox" id="chk-saccades" checked class="accent-ockham-accent">
+                        <span>Zobraziť sakadické vektory (1 → 4)</span>
+                    </label>
+                </div>
+
+                <!-- Mode 02 Specific Controls -->
+                <div id="ctrl-fovea" class="hidden space-y-2.5 pt-2 border-t border-ockham-border/60">
+                    <div>
+                        <div class="flex justify-between font-mono text-[11px] mb-1">
+                            <span class="text-ockham-muted">Polomer foveálneho kužeľa</span>
+                            <span id="val-fovea-rad" class="text-ockham-cyan">18 %</span>
+                        </div>
+                        <input type="range" id="slider-fovea-rad" min="8" max="40" value="18">
+                    </div>
+                    <label class="flex items-center space-x-2 font-mono text-xs text-ockham-text cursor-pointer pt-1">
+                        <input type="checkbox" id="chk-distance-test" class="accent-ockham-accent">
+                        <span>Test z 10 metrov (10% rozlíšenie)</span>
+                    </label>
+                    <p class="font-mono text-[10px] text-ockham-muted leading-relaxed">
+                        Pohybuj kurzorom po plagáte alebo <strong class="text-ockham-text">klikni</strong> pre uzamknutie ohniska pohľadu.
+                    </p>
+                </div>
+
+                <!-- Mode 03 Specific Controls -->
+                <div id="ctrl-notan" class="hidden space-y-2.5 pt-2 border-t border-ockham-border/60">
+                    <div>
+                        <div class="flex justify-between font-mono text-[11px] mb-1">
+                            <span class="text-ockham-muted">Prah redukcie (Notan Threshold)</span>
+                            <span id="val-notan-thresh" class="text-ockham-cyan">128</span>
+                        </div>
+                        <input type="range" id="slider-notan-thresh" min="40" max="220" value="128">
+                    </div>
+                    <label class="flex items-center space-x-2 font-mono text-xs text-ockham-text cursor-pointer pt-1">
+                        <input type="checkbox" id="chk-notan-3tone" class="accent-ockham-accent">
+                        <span>Trojtónová redukcia (Čierna / Sivá / Biela)</span>
+                    </label>
+                    <label class="flex items-center space-x-2 font-mono text-xs text-ockham-text cursor-pointer">
+                        <input type="checkbox" id="chk-notan-boxes" checked class="accent-ockham-accent">
+                        <span>Vykresliť konštrukčné obálky blokov</span>
+                    </label>
+                </div>
+
+                <!-- Mode 04 Specific Controls -->
+                <div id="ctrl-tension" class="hidden space-y-2.5 pt-2 border-t border-ockham-border/60">
+                    <div>
+                        <div class="flex justify-between font-mono text-[11px] mb-1">
+                            <span class="text-ockham-muted">Bezpečná zóna orezu (Margin)</span>
+                            <span id="val-margin-zone" class="text-ockham-warn">5 %</span>
+                        </div>
+                        <input type="range" id="slider-margin-zone" min="2" max="12" value="5">
+                    </div>
+                    <p class="font-mono text-[10px] text-ockham-muted leading-relaxed">
+                        Červené zóny pri okrajoch detegujú prvky, ktoré nie sú na spadávku, ale nebezpečne sa blížia k rezu (vizuálna tenzia).
+                    </p>
+                </div>
+
+                <!-- Quick Hold-to-Compare Button -->
+                <div class="pt-3">
+                    <button id="btn-hold-orig" class="w-full bg-ockham-surface hover:bg-ockham-border border border-ockham-border rounded py-2 px-3 font-mono text-xs text-ockham-text transition">
+                        [PODRŽAŤ] Zobraziť čistý originál
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- CENTER VIEWPORT: ANALYTICAL ARTBOARD -->
+        <main class="flex-1 bg-ockham-bg tech-grid-bg relative flex flex-col items-center justify-center p-4 sm:p-8 overflow-hidden">
+
+            <!-- Top Coordinate & Mode Banner -->
+            <div class="absolute top-3 left-4 right-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-10">
+                <div class="bg-ockham-panel/90 border border-ockham-border px-3 py-1.5 rounded flex items-center space-x-3 backdrop-blur-md">
+                    <span class="w-2 h-2 rounded-full bg-ockham-cyan"></span>
+                    <span id="viewport-mode-title" class="font-mono text-xs font-bold text-ockham-text">
+                        01 // SALIENCY &amp; SAKADICKÁ DRÁHA (ITTI-KOCH MODEL)
+                    </span>
+                </div>
+                <div class="hidden md:flex bg-ockham-panel/90 border border-ockham-border px-3 py-1.5 rounded items-center space-x-4 font-mono text-[11px] text-ockham-muted backdrop-blur-md">
+                    <span>KURZOR: <strong id="coord-readout" class="text-ockham-text">X: --- Y: ---</strong></span>
+                    <span>•</span>
+                    <span>OPTICKÝ STREDOBOD: <strong class="text-ockham-cyan">X: 50% Y: 45%</strong></span>
+                </div>
+            </div>
+
+            <!-- Canvas Artboard Wrapper with Swiss Registration Marks -->
+            <div class="relative flex items-center justify-center max-w-full max-h-full p-3">
+                <!-- Corner Registration Ticks -->
+                <div class="absolute top-0 left-0 w-3 h-3 border-t border-l border-ockham-muted/60 pointer-events-none"></div>
+                <div class="absolute top-0 right-0 w-3 h-3 border-t border-r border-ockham-muted/60 pointer-events-none"></div>
+                <div class="absolute bottom-0 left-0 w-3 h-3 border-b border-l border-ockham-muted/60 pointer-events-none"></div>
+                <div class="absolute bottom-0 right-0 w-3 h-3 border-b border-r border-ockham-muted/60 pointer-events-none"></div>
+
+                <div id="artboard-container" class="relative artboard-frame rounded-xs overflow-hidden bg-black flex items-center justify-center">
+                    <canvas id="main-canvas" class="block max-w-full max-h-[76vh] w-auto h-auto cursor-crosshair"></canvas>
+                </div>
+            </div>
+
+            <!-- Toast Message -->
+            <div id="toast-msg" class="absolute bottom-4 left-1/2 -translate-x-1/2 bg-ockham-accent text-white font-mono text-xs px-4 py-2 rounded shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-30">
+                Diagnostický report bol vyexportovaný.
+            </div>
+        </main>
+
+        <!-- RIGHT SIDEBAR: TELEMETRY & OCKHAM'S VERDICT -->
+        <aside class="w-full lg:w-96 bg-ockham-panel border-t lg:border-t-0 lg:border-l border-ockham-border flex flex-col overflow-y-auto shrink-0 z-10">
+
+            <!-- 04. KVANTITATÍVNA TELEMETRIA -->
+            <div class="p-4 border-b border-ockham-border space-y-3.5">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-ockham-cyan">04 // Telemetria Kompozície</h2>
+                    <span class="font-mono text-[10px] text-ockham-muted">Reálne dáta</span>
+                </div>
+
+                <!-- Metric 1: Notan Mass vs Negative Space -->
+                <div class="bg-ockham-surface p-2.5 rounded border border-ockham-border space-y-1.5">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-ockham-muted">NEGATÍVNY PRIESTOR (SVETLO)</span>
+                        <span id="metric-whitespace" class="font-bold text-ockham-text">-- %</span>
+                    </div>
+                    <div class="w-full h-2 bg-ockham-bg rounded overflow-hidden flex">
+                        <div id="bar-darkmass" class="bg-ockham-accent h-full transition-all duration-300" style="width: 40%"></div>
+                        <div id="bar-whitespace" class="bg-ockham-text h-full transition-all duration-300" style="width: 60%"></div>
+                    </div>
+                    <div class="flex justify-between font-mono text-[10px] text-ockham-muted">
+                        <span>Tmavá hmota: <strong id="metric-darkmass" class="text-ockham-text">--%</strong></span>
+                        <span>Ideál: 45–75 % voľnej plochy</span>
+                    </div>
+                </div>
+
+                <!-- Metric 2: First-Second Attention Focus -->
+                <div class="bg-ockham-surface p-2.5 rounded border border-ockham-border space-y-1.5">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-ockham-muted">DOMINANCIA HLAVNÉHO OHNISKA</span>
+                        <span id="metric-focus" class="font-bold text-ockham-cyan">-- %</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-ockham-bg rounded overflow-hidden">
+                        <div id="bar-focus" class="bg-ockham-cyan h-full transition-all duration-300" style="width: 50%"></div>
+                    </div>
+                    <div class="flex justify-between font-mono text-[10px] text-ockham-muted">
+                        <span>Pomer Fixácie #1 voči #2–#4</span>
+                        <span id="metric-focus-label">Jasná hierarchia</span>
+                    </div>
+                </div>
+
+                <!-- Metric 3: Visual Clutter / Entropy -->
+                <div class="bg-ockham-surface p-2.5 rounded border border-ockham-border space-y-1.5">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-ockham-muted">INDEX VIZUÁLNEHO ŠUMU (ENTROPIA)</span>
+                        <span id="metric-clutter" class="font-bold text-ockham-text">-- / 100</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-ockham-bg rounded overflow-hidden">
+                        <div id="bar-clutter" class="bg-ockham-warn h-full transition-all duration-300" style="width: 30%"></div>
+                    </div>
+                    <div class="flex justify-between font-mono text-[10px] text-ockham-muted">
+                        <span>Hustota hrán &amp; ostrovčekov</span>
+                        <span id="metric-blobs">-- blokov</span>
+                    </div>
+                </div>
+
+                <!-- Metric 4: Optical Center of Gravity & Margin Tension -->
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-ockham-surface p-2.5 rounded border border-ockham-border">
+                        <div class="font-mono text-[10px] text-ockham-muted">ODCHÝLKA ŤAŽISKA</div>
+                        <div id="metric-cog" class="font-mono text-sm font-bold text-ockham-text mt-1">-- %</div>
+                        <div id="metric-cog-dir" class="font-mono text-[10px] text-ockham-muted mt-0.5">Vyvážené</div>
+                    </div>
+                    <div class="bg-ockham-surface p-2.5 rounded border border-ockham-border">
+                        <div class="font-mono text-[10px] text-ockham-muted">TENZIA PRI OREZE</div>
+                        <div id="metric-margin" class="font-mono text-sm font-bold text-ockham-ok mt-1">-- %</div>
+                        <div id="metric-margin-status" class="font-mono text-[10px] text-ockham-muted mt-0.5">Bez tangentov</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 05. OCKHAMOV AUDÍTOR (FUNKČNÁ KRITIKA) -->
+            <div class="p-4 border-b border-ockham-border space-y-3 flex-1">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-ockham-accent">05 // Ockhamov Verdikt</h2>
+                    <span class="font-mono text-[10px] text-ockham-muted">Loosov korektor</span>
+                </div>
+
+                <div id="verdict-list" class="space-y-2 font-mono text-xs">
+                    <!-- Dynamically populated diagnostic cards -->
+                </div>
+            </div>
+
+            <!-- 06. EXPORT DIAGNOSTICKÉHO LISTU -->
+            <div class="p-4 bg-ockham-surface/40 space-y-2">
+                <button id="btn-export-report" class="w-full bg-ockham-cyan hover:bg-cyan-300 text-black font-mono text-xs font-bold py-3 px-4 rounded flex items-center justify-center space-x-2 transition shadow-md">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                    </svg>
+                    <span>STIAHNUŤ DIAGNOSTICKÝ LIST (.PNG)</span>
+                </button>
+                <div class="text-center font-mono text-[10px] text-ockham-muted">
+                    Obsahuje porovnanie Originál vs. Analýza + Telemetriu pre konzultácie
+                </div>
+            </div>
+
+        </aside>
+    </div>
+
+    <!-- CORE ANALYTICAL ENGINE -->
+    <script>
+        /**
+         * OCKHAM // LAB — Neuro-Visual Layout Reducer & Functional Auditor
+         * Implements client-side Itti-Koch Saliency, Foveal Degradation,
+         * Notan Mass & Connected-Component Bounding Boxes, and Edge Tension Telemetry.
+         */
+
+        const state = {
+            mode: 'saliency', // 'saliency' | 'fovea' | 'notan' | 'tension'
+            overlayOpacity: 0.85,
+            showOriginalOnly: false,
+            // Mode 1: Saliency
+            saliencyColorWeight: 1.2,
+            showSaccades: true,
+            // Mode 2: Fovea
+            foveaRadiusPct: 18,
+            distanceTest10m: false,
+            foveaX: 0.5,
+            foveaY: 0.4,
+            foveaLocked: false,
+            // Mode 3: Notan
+            notanThreshold: 128,
+            notanThreeTone: false,
+            notanShowBoxes: true,
+            // Mode 4: Tension
+            marginZonePct: 5
+        };
+
+        // Internal Processing Resolution (keeps analysis real-time and crisp)
+        let W = 600;
+        let H = 840;
+
+        // Offscreen Source & Analysis Buffers
+        const srcCanvas = document.createElement('canvas');
+        const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+
+        const mainCanvas = document.getElementById('main-canvas');
+        const mainCtx = mainCanvas.getContext('2d');
+
+        // Cached Analytical Maps
+        let analysisData = {
+            lumMap: null,          // Float32Array [0..255]
+            sobelMap: null,        // Float32Array [0..1]
+            saliencyMap: null,     // Float32Array [0..1]
+            fixations: [],         // Top 4 peaks [{x, y, weight}]
+            blurredCanvas: null,   // Pre-blurred peripheral image
+            tinyCanvas: null,      // 10% scale image for distance test
+            cogX: 0.5,             // Center of Gravity X [0..1]
+            cogY: 0.5,             // Center of Gravity Y [0..1]
+            blobs: [],             // Detected structural blocks [{x,y,w,h,mass}]
+            metrics: {
+                whitespacePct: 60,
+                darkMassPct: 40,
+                focusDominancePct: 50,
+                clutterScore: 25,
+                cogDeviationPct: 4,
+                cogDirection: 'Vyvážené',
+                marginTensionPct: 2,
+                overallScore: 85
+            }
+        };
+
+        // --- 1. PROCEDURAL TEST POSTER GENERATOR ---
+        function generateSamplePoster(type) {
+            W = 600;
+            H = 840;
+            srcCanvas.width = W;
+            srcCanvas.height = H;
+            mainCanvas.width = W;
+            mainCanvas.height = H;
+            document.getElementById('hdr-dimensions').textContent = `${W} × ${H} px`;
+
+            const ctx = srcCtx;
+            ctx.save();
+
+            if (type === 'swiss') {
+                // Sample A: Balanced Swiss Constructivist Poster (Josef Müller-Brockmann homage)
+                ctx.fillStyle = '#f2f0e8';
+                ctx.fillRect(0, 0, W, H);
+
+                // Asymmetric red focal disc
+                ctx.fillStyle = '#ff3300';
+                ctx.beginPath();
+                ctx.arc(385, 310, 145, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Black structural bar
+                ctx.fillStyle = '#111215';
+                ctx.fillRect(60, 290, 210, 38);
+
+                // Primary Display Typography aligned strictly to Swiss grid
+                ctx.fillStyle = '#111215';
+                ctx.font = '900 84px Inter, sans-serif';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                ctx.fillText('KONŠTRUKCIA', 56, 72);
+                ctx.fillText('PRIESTORU', 56, 158);
+
+                // Secondary Sub-grid Metadata columns
+                ctx.font = '700 16px Inter, sans-serif';
+                ctx.fillText('MÚZEUM DIZAJNU KOŠICE', 60, 560);
+                ctx.fillText('18. NOVEMBER — 2026', 60, 584);
+
+                ctx.fillStyle = '#4a4c52';
+                ctx.font = '500 13px Inter, sans-serif';
+                const lines = [
+                    'Objektívna sadzba a matematická',
+                    'harmónia proporcií v modernom',
+                    'grafickom dizajne a architektúre.'
+                ];
+                lines.forEach((l, i) => ctx.fillText(l, 60, 625 + i * 20));
+
+                // Clean counter-balance geometric index in bottom right grid cell
+                ctx.fillStyle = '#111215';
+                ctx.font = '900 44px JetBrains Mono, monospace';
+                ctx.fillText('04', 470, 560);
+                ctx.fillRect(470, 615, 70, 8);
+
+            } else if (type === 'clutter') {
+                // Sample B: Cluttered Amateur Flyer with Edge Tangents, Competing Boxes & Noise
+                ctx.fillStyle = '#e5e2d9';
+                ctx.fillRect(0, 0, W, H);
+
+                // Distracting background stripes
+                ctx.fillStyle = '#d2cec2';
+                for (let y = 0; y < H; y += 28) {
+                    ctx.fillRect(0, y, W, 10);
+                }
+
+                // Bad edge tangents (elements touching 4px from trim edge!)
+                ctx.fillStyle = '#ff0044';
+                ctx.fillRect(5, 6, 260, 75);
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '800 28px Inter, sans-serif';
+                ctx.fillText('SUPER AKCIA!!', 18, 52);
+
+                // Competing loud badge in top right edge
+                ctx.fillStyle = '#ffcc00';
+                ctx.beginPath();
+                ctx.arc(545, 65, 52, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 4;
+                ctx.stroke();
+
+                // Scattered competing boxes across the whole page
+                const boxes = [
+                    { x: 25, y: 120, w: 250, h: 170, c: '#1e293b' },
+                    { x: 310, y: 140, w: 282, h: 150, c: '#0f766e' },
+                    { x: 12, y: 325, w: 175, h: 190, c: '#7c2d12' },
+                    { x: 210, y: 315, w: 185, h: 205, c: '#4c1d95' },
+                    { x: 412, y: 330, w: 182, h: 185, c: '#111827' },
+                    { x: 8, y: 550, w: 280, h: 130, c: '#be123c' },
+                    { x: 310, y: 545, w: 284, h: 135, c: '#1d4ed8' },
+                    { x: 10, y: 710, w: 584, h: 124, c: '#171717' }
+                ];
+                boxes.forEach((b, idx) => {
+                    ctx.fillStyle = b.c;
+                    ctx.fillRect(b.x, b.y, b.w, b.h);
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(b.x + 6, b.y + 6, b.w - 12, b.h - 12);
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '800 22px Inter, sans-serif';
+                    ctx.fillText(`BLOK TEXTU #${idx + 1}`, b.x + 18, b.y + 45);
+                    ctx.font = '400 13px Inter, sans-serif';
+                    ctx.fillText('Príliš veľa izolovaných prvkov bez', b.x + 18, b.y + 75);
+                    ctx.fillText('hierarchie a voľného priestoru.', b.x + 18, b.y + 95);
+                });
+
+            } else if (type === 'typo') {
+                // Sample C: High-Contrast Minimalist Book Cover
+                ctx.fillStyle = '#0e0f12';
+                ctx.fillRect(0, 0, W, H);
+
+                // Stark white typographic focal block
+                ctx.fillStyle = '#f5f5f0';
+                ctx.font = '900 112px Inter, sans-serif';
+                ctx.fillText('ORNAMENT', 48, 220);
+                ctx.fillText('A ZLOČIN', 48, 335);
+
+                // Single orange functional rule
+                ctx.fillStyle = '#ff3b00';
+                ctx.fillRect(52, 385, 190, 12);
+
+                ctx.fillStyle = '#f5f5f0';
+                ctx.font = '700 24px JetBrains Mono, monospace';
+                ctx.fillText('ADOLF LOOS // 1908', 52, 445);
+
+                // Minimalist publisher colophon at bottom
+                ctx.fillStyle = '#888c94';
+                ctx.font = '500 14px JetBrains Mono, monospace';
+                ctx.fillText('EDÍCIA FUNKCIONALIZMUS • ZVÄZOK XII', 52, 745);
+            }
+
+            ctx.restore();
+            runFullNeuroAnalysis();
+        }
+
+        // --- 2. FULL NEURO-VISUAL & GEOMETRIC ANALYSIS PIPELINE ---
+        function runFullNeuroAnalysis() {
+            const imgData = srcCtx.getImageData(0, 0, W, H);
+            const data = imgData.data;
+            const total = W * H;
+
+            const lumMap = new Float32Array(total);
+            const rgMap = new Float32Array(total); // Red-Green opponent
+            const byMap = new Float32Array(total); // Blue-Yellow opponent
+
+            // Step A: Extract Luminance & Color Opponent Channels
+            for (let i = 0; i < total; i++) {
+                const r = data[i * 4];
+                const g = data[i * 4 + 1];
+                const b = data[i * 4 + 2];
+                lumMap[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+                rgMap[i] = Math.abs(r - g) / 255.0;
+                byMap[i] = Math.abs(0.5 * (r + g) - b) / 255.0;
+            }
+            analysisData.lumMap = lumMap;
+
+            // Step B: Sobel Edge Orientation & Magnitude Filter
+            const sobelMap = new Float32Array(total);
+            let edgeSum = 0;
+            for (let y = 1; y < H - 1; y++) {
+                for (let x = 1; x < W - 1; x++) {
+                    const idx = y * W + x;
+                    const gx =
+                        -lumMap[(y - 1) * W + (x - 1)] + lumMap[(y - 1) * W + (x + 1)] +
+                        -2 * lumMap[y * W + (x - 1)]   + 2 * lumMap[y * W + (x + 1)] +
+                        -lumMap[(y + 1) * W + (x - 1)] + lumMap[(y + 1) * W + (x + 1)];
+                    const gy =
+                        -lumMap[(y - 1) * W + (x - 1)] - 2 * lumMap[(y - 1) * W + x] - lumMap[(y - 1) * W + (x + 1)] +
+                         lumMap[(y + 1) * W + (x - 1)] + 2 * lumMap[(y + 1) * W + x] + lumMap[(y + 1) * W + (x + 1)];
+                    const mag = Math.min(1.0, Math.hypot(gx, gy) / 450.0);
+                    sobelMap[idx] = mag;
+                    edgeSum += mag;
+                }
+            }
+            analysisData.sobelMap = sobelMap;
+
+            // Step C: Multi-Scale Itti-Koch Center-Surround Saliency Map
+            // Downsample onto a fast 75x105 grid for multi-scale center-surround contrast
+            const gw = 75;
+            const gh = Math.round((H / W) * gw);
+            const cellW = W / gw;
+            const cellH = H / gh;
+
+            const gridLum = new Float32Array(gw * gh);
+            const gridColor = new Float32Array(gw * gh);
+            const gridEdge = new Float32Array(gw * gh);
+
+            for (let gy = 0; gy < gh; gy++) {
+                for (let gx = 0; gx < gw; gx++) {
+                    const px = Math.min(W - 1, Math.floor((gx + 0.5) * cellW));
+                    const py = Math.min(H - 1, Math.floor((gy + 0.5) * cellH));
+                    const pIdx = py * W + px;
+                    const gIdx = gy * gw + gx;
+                    gridLum[gIdx] = lumMap[pIdx] / 255.0;
+                    gridColor[gIdx] = (rgMap[pIdx] + byMap[pIdx]) * 0.5;
+                    gridEdge[gIdx] = sobelMap[pIdx];
+                }
+            }
+
+            const rawSalGrid = new Float32Array(gw * gh);
+            let maxSal = 0.001;
+            const colWeight = state.saliencyColorWeight;
+
+            for (let gy = 0; gy < gh; gy++) {
+                for (let gx = 0; gx < gw; gx++) {
+                    const gIdx = gy * gw + gx;
+                    const cLum = gridLum[gIdx];
+                    const cCol = gridColor[gIdx];
+                    const cEdg = gridEdge[gIdx];
+
+                    // Surround average at radius 3 and radius 7
+                    let surLum = 0, surCol = 0, count = 0;
+                    for (let dy = -6; dy <= 6; dy += 2) {
+                        for (let dx = -6; dx <= 6; dx += 2) {
+                            const ny = gy + dy;
+                            const nx = gx + dx;
+                            if (nx >= 0 && nx < gw && ny >= 0 && ny < gh) {
+                                surLum += gridLum[ny * gw + nx];
+                                surCol += gridColor[ny * gw + nx];
+                                count++;
+                            }
+                        }
+                    }
+                    surLum /= count;
+                    surCol /= count;
+
+                    const lumContrast = Math.abs(cLum - surLum);
+                    const colContrast = Math.abs(cCol - surCol) + cCol * 0.5;
+
+                    // Slight central bias (human viewing habit)
+                    const normX = (gx / gw) - 0.5;
+                    const normY = (gy / gh) - 0.45;
+                    const centerBias = Math.exp(-(normX * normX + normY * normY) * 1.4);
+
+                    const val = (lumContrast * 1.3 + colContrast * colWeight + cEdg * 0.85) * (0.75 + 0.25 * centerBias);
+                    rawSalGrid[gIdx] = val;
+                    if (val > maxSal) maxSal = val;
+                }
+            }
+
+            // Smooth saliency grid (Gaussian-like box blur pass)
+            const smoothSalGrid = new Float32Array(gw * gh);
+            maxSal = 0.001;
+            for (let gy = 0; gy < gh; gy++) {
+                for (let gx = 0; gx < gw; gx++) {
+                    let sum = 0, wSum = 0;
+                    for (let dy = -3; dy <= 3; dy++) {
+                        for (let dx = -3; dx <= 3; dx++) {
+                            const nx = gx + dx;
+                            const ny = gy + dy;
+                            if (nx >= 0 && nx < gw && ny >= 0 && ny < gh) {
+                                const w = Math.exp(-(dx * dx + dy * dy) / 4.5);
+                                sum += rawSalGrid[ny * gw + nx] * w;
+                                wSum += w;
+                            }
+                        }
+                    }
+                    const v = sum / wSum;
+                    smoothSalGrid[gy * gw + gx] = v;
+                    if (v > maxSal) maxSal = v;
+                }
+            }
+
+            // Normalize & Extract Top 4 Fixation Peaks with Inhibition of Return (IOR)
+            for (let i = 0; i < gw * gh; i++) {
+                smoothSalGrid[i] /= maxSal;
+            }
+
+            const tempGrid = new Float32Array(smoothSalGrid);
+            const fixations = [];
+            const minPeakDist = Math.round(gw * 0.22);
+
+            for (let f = 0; f < 4; f++) {
+                let bestVal = -1;
+                let bestX = 0, bestY = 0;
+                for (let gy = 3; gy < gh - 3; gy++) {
+                    for (let gx = 3; gx < gw - 3; gx++) {
+                        const v = tempGrid[gy * gw + gx];
+                        if (v > bestVal) {
+                            bestVal = v;
+                            bestX = gx;
+                            bestY = gy;
+                        }
+                    }
+                }
+                fixations.push({
+                    x: (bestX + 0.5) * cellW,
+                    y: (bestY + 0.5) * cellH,
+                    rawWeight: Math.max(0.05, bestVal)
+                });
+
+                // Suppress neighborhood (Inhibition of Return)
+                for (let dy = -minPeakDist; dy <= minPeakDist; dy++) {
+                    for (let dx = -minPeakDist; dx <= minPeakDist; dx++) {
+                        const nx = bestX + dx;
+                        const ny = bestY + dy;
+                        if (nx >= 0 && nx < gw && ny >= 0 && ny < gh) {
+                            const d2 = (dx * dx + dy * dy) / (minPeakDist * minPeakDist);
+                            if (d2 < 1) {
+                                tempGrid[ny * gw + nx] *= d2 * 0.2;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Normalize fixation percentages
+            const weightSum = fixations.reduce((acc, p) => acc + p.rawWeight, 0);
+            fixations.forEach(p => {
+                p.pct = Math.round((p.rawWeight / weightSum) * 100);
+            });
+            analysisData.fixations = fixations;
+            analysisData.saliencyGrid = { data: smoothSalGrid, gw, gh };
+
+            // Snap default fovea position to Fixation #1 if not locked
+            if (!state.foveaLocked && fixations.length > 0) {
+                state.foveaX = fixations[0].x / W;
+                state.foveaY = fixations[0].y / H;
+            }
+
+            // Step D: Pre-generate Peripheral Blur & 10m Distance Thumbnail Canvases
+            const blurCan = document.createElement('canvas');
+            blurCan.width = W;
+            blurCan.height = H;
+            const bCtx = blurCan.getContext('2d');
+            bCtx.filter = 'blur(12px) saturate(25%) contrast(90%)';
+            bCtx.drawImage(srcCanvas, 0, 0);
+            analysisData.blurredCanvas = blurCan;
+
+            const tinyCan = document.createElement('canvas');
+            tinyCan.width = Math.max(24, Math.round(W * 0.08));
+            tinyCan.height = Math.max(32, Math.round(H * 0.08));
+            const tCtx = tinyCan.getContext('2d');
+            tCtx.drawImage(srcCanvas, 0, 0, tinyCan.width, tinyCan.height);
+            analysisData.tinyCanvas = tinyCan;
+
+            // Step E: Recompute Notan & Edge Tension Metrics
+            computeNotanAndMetrics();
+            renderActiveMode();
+        }
+
+        // --- 3. NOTAN MASS, BOUNDING BOXES & TELEMETRY CALCULATOR ---
+        function computeNotanAndMetrics() {
+            const lumMap = analysisData.lumMap;
+            const sobelMap = analysisData.sobelMap;
+            if (!lumMap) return;
+
+            const total = W * H;
+            const thresh = state.notanThreshold;
+
+            // Determine background polarity (is background light or dark?)
+            let borderLumSum = 0, borderCount = 0;
+            for (let x = 0; x < W; x += 4) {
+                borderLumSum += lumMap[x] + lumMap[(H - 1) * W + x];
+                borderCount += 2;
+            }
+            const isLightBg = (borderLumSum / borderCount) >= thresh;
+
+            let darkPixels = 0;
+            let massSumX = 0, massSumY = 0, totalMass = 0;
+
+            for (let y = 0; y < H; y++) {
+                for (let x = 0; x < W; x++) {
+                    const l = lumMap[y * W + x];
+                    const isDark = l < thresh;
+                    if (isDark) darkPixels++;
+
+                    // Visual weight is contrast against background polarity
+                    const weight = isLightBg ? (isDark ? (255 - l) : 0) : (!isDark ? l : 0);
+                    if (weight > 20) {
+                        massSumX += x * weight;
+                        massSumY += y * weight;
+                        totalMass += weight;
+                    }
+                }
+            }
+
+            const darkPct = Math.round((darkPixels / total) * 100);
+            const whitePct = 100 - darkPct;
+            const activeBgWhitespace = isLightBg ? whitePct : darkPct;
+            const activeFgMass = 100 - activeBgWhitespace;
+
+            const cogX = totalMass > 0 ? (massSumX / totalMass) / W : 0.5;
+            const cogY = totalMass > 0 ? (massSumY / totalMass) / H : 0.5;
+            analysisData.cogX = cogX;
+            analysisData.cogY = cogY;
+
+            // Deviation from Swiss Optical Center (X: 50%, Y: 45%)
+            const dx = (cogX - 0.5) * 100;
+            const dy = (cogY - 0.45) * 100;
+            const cogDev = Math.round(Math.hypot(dx, dy));
+
+            let dirLabel = 'Opticky vyvážené';
+            if (cogDev > 6) {
+                const horiz = dx < -4 ? 'vľavo' : (dx > 4 ? 'vpravo' : '');
+                const vert = dy < -4 ? 'hore' : (dy > 4 ? 'dole' : '');
+                dirLabel = `Padá ${[vert, horiz].filter(Boolean).join(' ')}`;
+            }
+
+            // Connected-Component Blob Detection on downsampled grid (60x84)
+            const bw = 60;
+            const bh = Math.round((H / W) * bw);
+            const fgGrid = new Uint8Array(bw * bh);
+            for (let gy = 0; gy < bh; gy++) {
+                for (let gx = 0; gx < bw; gx++) {
+                    const px = Math.floor((gx + 0.5) * (W / bw));
+                    const py = Math.floor((gy + 0.5) * (H / bh));
+                    const l = lumMap[py * W + px];
+                    const isFg = isLightBg ? (l < thresh) : (l >= thresh);
+                    fgGrid[gy * bw + gx] = isFg ? 1 : 0;
+                }
+            }
+
+            const visited = new Uint8Array(bw * bh);
+            const blobs = [];
+            for (let gy = 0; gy < bh; gy++) {
+                for (let gx = 0; gx < bw; gx++) {
+                    const idx = gy * bw + gx;
+                    if (fgGrid[idx] && !visited[idx]) {
+                        let minX = gx, maxX = gx, minY = gy, maxY = gy, count = 0;
+                        const queue = [idx];
+                        visited[idx] = 1;
+                        while (queue.length > 0) {
+                            const curr = queue.pop();
+                            const cx = curr % bw;
+                            const cy = Math.floor(curr / bw);
+                            count++;
+                            if (cx < minX) minX = cx;
+                            if (cx > maxX) maxX = cx;
+                            if (cy < minY) minY = cy;
+                            if (cy > maxY) maxY = cy;
+
+                            const neighbors = [
+                                [cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]
+                            ];
+                            for (let [nx, ny] of neighbors) {
+                                if (nx >= 0 && nx < bw && ny >= 0 && ny < bh) {
+                                    const nIdx = ny * bw + nx;
+                                    if (fgGrid[nIdx] && !visited[nIdx]) {
+                                        visited[nIdx] = 1;
+                                        queue.push(nIdx);
+                                    }
+                                }
+                            }
+                        }
+                        if (count >= 6) {
+                            blobs.push({
+                                x: (minX / bw) * W,
+                                y: (minY / bh) * H,
+                                w: ((maxX - minX + 1) / bw) * W,
+                                h: ((maxY - minY + 1) / bh) * H,
+                                cells: count
+                            });
+                        }
+                    }
+                }
+            }
+            analysisData.blobs = blobs;
+
+            // Margin Tension Detection (High edge activity inside the trim danger zone)
+            const marginPx = Math.round(Math.min(W, H) * (state.marginZonePct / 100));
+            let marginEdgeHits = 0;
+            let marginTotalPixels = 0;
+
+            for (let y = 2; y < H - 2; y++) {
+                for (let x = 2; x < W - 2; x++) {
+                    const inMargin = (x < marginPx || x >= W - marginPx || y < marginPx || y >= H - marginPx);
+                    if (inMargin) {
+                        marginTotalPixels++;
+                        if (sobelMap[y * W + x] > 0.35) marginEdgeHits++;
+                    }
+                }
+            }
+            const marginTensionPct = Math.min(100, Math.round((marginEdgeHits / Math.max(1, marginTotalPixels)) * 420));
+
+            // Edge Clutter / Visual Entropy Score
+            let totalEdgeEnergy = 0;
+            for (let i = 0; i < total; i++) totalEdgeEnergy += sobelMap[i];
+            const rawEdgePct = (totalEdgeEnergy / total) * 320;
+            const clutterScore = Math.min(100, Math.round(rawEdgePct + blobs.length * 2.2));
+
+            // Focus Dominance (#1 fixation vs #2)
+            const f0 = analysisData.fixations[0] ? analysisData.fixations[0].pct : 30;
+            const f1 = analysisData.fixations[1] ? analysisData.fixations[1].pct : 25;
+            const focusDominancePct = Math.min(100, Math.round(f0 + (f0 - f1) * 1.2));
+
+            // Overall Functional Cleanliness Score
+            let penalty = 0;
+            if (activeBgWhitespace < 32) penalty += (32 - activeBgWhitespace) * 1.1;
+            if (clutterScore > 42) penalty += (clutterScore - 42) * 0.7;
+            if (marginTensionPct > 18) penalty += (marginTensionPct - 18) * 0.6;
+            if (cogDev > 16) penalty += (cogDev - 16) * 0.8;
+            const overallScore = Math.max(12, Math.min(98, Math.round(96 - penalty)));
+
+            analysisData.metrics = {
+                whitespacePct: activeBgWhitespace,
+                darkMassPct: activeFgMass,
+                focusDominancePct,
+                clutterScore,
+                blobCount: blobs.length,
+                cogDeviationPct: cogDev,
+                cogDirection: dirLabel,
+                marginTensionPct,
+                overallScore
+            };
+
+            updateTelemetryUI();
+        }
+
+        // --- 4. RENDER ACTIVE INSPECTION MODE ON MAIN CANVAS ---
+        function renderActiveMode() {
+            mainCtx.save();
+            mainCtx.clearRect(0, 0, W, H);
+
+            // Always draw base original image first
+            mainCtx.drawImage(srcCanvas, 0, 0, W, H);
+
+            if (state.showOriginalOnly) {
+                mainCtx.restore();
+                return;
+            }
+
+            const alpha = state.overlayOpacity;
+
+            if (state.mode === 'saliency') {
+                renderSaliencyOverlay(mainCtx, alpha);
+            } else if (state.mode === 'fovea') {
+                renderFovealSimulation(mainCtx, alpha);
+            } else if (state.mode === 'notan') {
+                renderNotanReduction(mainCtx, alpha);
+            } else if (state.mode === 'tension') {
+                renderTensionAndEntropy(mainCtx, alpha);
+            }
+
+            mainCtx.restore();
+        }
+
+        // MODE 01: SALIENCY HEATMAP & SACCADIC EYE-TRACKING VECTORS
+        function renderSaliencyOverlay(ctx, alpha) {
+            const sal = analysisData.saliencyGrid;
+            if (!sal) return;
+
+            // Create smooth heatmap offscreen
+            const heatCan = document.createElement('canvas');
+            heatCan.width = sal.gw;
+            heatCan.height = sal.gh;
+            const hCtx = heatCan.getContext('2d');
+            const imgData = hCtx.createImageData(sal.gw, sal.gh);
+            const d = imgData.data;
+
+            for (let i = 0; i < sal.gw * sal.gh; i++) {
+                const v = sal.data[i];
+                const [r, g, b] = saliencyColorMap(v);
+                d[i * 4]     = r;
+                d[i * 4 + 1] = g;
+                d[i * 4 + 2] = b;
+                d[i * 4 + 3] = Math.round(Math.pow(v, 0.65) * 235);
+            }
+            hCtx.putImageData(imgData, 0, 0);
+
+            // Darken base slightly and draw upscaled smooth thermal map
+            ctx.fillStyle = `rgba(10, 12, 16, ${alpha * 0.55})`;
+            ctx.fillRect(0, 0, W, H);
+
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(heatCan, 0, 0, W, H);
+            ctx.restore();
+
+            // Draw Saccadic Path & Top 4 Fixation Nodes
+            if (state.showSaccades && analysisData.fixations.length > 0) {
+                const pts = analysisData.fixations;
+
+                // Connect fixation path 1 -> 2 -> 3 -> 4
+                ctx.save();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([6, 4]);
+                ctx.beginPath();
+                pts.forEach((p, idx) => {
+                    if (idx === 0) ctx.moveTo(p.x, p.y);
+                    else ctx.lineTo(p.x, p.y);
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Draw fixation rings & rank badges
+                pts.forEach((p, idx) => {
+                    const radius = idx === 0 ? 38 : (30 - idx * 4);
+                    ctx.strokeStyle = idx === 0 ? '#00e5ff' : '#ffffff';
+                    ctx.lineWidth = idx === 0 ? 2.5 : 1.5;
+                    ctx.fillStyle = idx === 0 ? 'rgba(0, 229, 255, 0.18)' : 'rgba(255, 255, 255, 0.12)';
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // Label pill
+                    ctx.fillStyle = idx === 0 ? '#00e5ff' : '#13151a';
+                    ctx.fillRect(p.x - 24, p.y - 10, 48, 20);
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(p.x - 24, p.y - 10, 48, 20);
+
+                    ctx.fillStyle = idx === 0 ? '#000000' : '#ffffff';
+                    ctx.font = 'bold 11px JetBrains Mono, monospace';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(`#${idx + 1} ${p.pct}%`, p.x, p.y);
+                });
+                ctx.restore();
+            }
+        }
+
+        // Thermal inferno-cyan color ramp
+        function saliencyColorMap(t) {
+            if (t < 0.25) {
+                const k = t / 0.25;
+                return [Math.round(15 * k), Math.round(40 * k), Math.round(130 * k)];
+            } else if (t < 0.55) {
+                const k = (t - 0.25) / 0.30;
+                return [Math.round(15 + 210 * k), Math.round(40 - 10 * k), Math.round(130 - 30 * k)];
+            } else if (t < 0.82) {
+                const k = (t - 0.55) / 0.27;
+                return [255, Math.round(30 + 165 * k), Math.round(100 * (1 - k))];
+            } else {
+                const k = (t - 0.82) / 0.18;
+                return [255, Math.round(195 + 60 * k), Math.round(220 * k)];
+            }
+        }
+
+        // MODE 02: FOVEAL CONE (2° SHARP) VS PERIPHERAL BLUR & 10M DISTANCE TEST
+        function renderFovealSimulation(ctx, alpha) {
+            if (state.distanceTest10m && analysisData.tinyCanvas) {
+                // Simulate viewing from across the street (10% resolution upscaled)
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.imageSmoothingEnabled = true;
+                ctx.drawImage(analysisData.tinyCanvas, 0, 0, W, H);
+                ctx.restore();
+
+                // Technical HUD banner
+                ctx.fillStyle = 'rgba(19, 21, 26, 0.88)';
+                ctx.fillRect(16, H - 46, W - 32, 32);
+                ctx.strokeStyle = '#00e5ff';
+                ctx.strokeRect(16, H - 46, W - 32, 32);
+                ctx.fillStyle = '#00e5ff';
+                ctx.font = 'bold 11px JetBrains Mono, monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('TEST ČITATEĽNOSTI Z 10 METROV (10 % DETAILU) — PREŽIJÚ LEN HLAVNÉ HMOTY', W / 2, H - 30);
+                return;
+            }
+
+            if (!analysisData.blurredCanvas) return;
+
+            const fx = state.foveaX * W;
+            const fy = state.foveaY * H;
+            const foveaR = Math.min(W, H) * (state.foveaRadiusPct / 100);
+            const paraR = foveaR * 1.85;
+
+            // Draw peripheral blurred & desaturated layer
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(analysisData.blurredCanvas, 0, 0, W, H);
+            ctx.restore();
+
+            // Punch sharp foveal cone through using radial gradient mask
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(fx, fy, foveaR, 0, Math.PI * 2);
+            ctx.clip();
+            ctx.drawImage(srcCanvas, 0, 0, W, H);
+            ctx.restore();
+
+            // Draw Foveal & Parafoveal Technical Reticle
+            ctx.save();
+            ctx.strokeStyle = '#00e5ff';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(fx, fy, foveaR, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.arc(fx, fy, paraR, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Reticle label
+            ctx.fillStyle = '#00e5ff';
+            ctx.font = 'bold 10px JetBrains Mono, monospace';
+            ctx.fillText(state.foveaLocked ? 'FOVEA 2° [UZAMKNUTÁ]' : 'FOVEA 2° (OSTRÉ VIDENIE)', fx - foveaR, fy - foveaR - 8);
+            ctx.restore();
+        }
+
+        // MODE 03: NOTAN THRESHOLDING, BOUNDING BOXES & OPTICAL CENTER OF GRAVITY
+        function renderNotanReduction(ctx, alpha) {
+            const lumMap = analysisData.lumMap;
+            if (!lumMap) return;
+
+            const notanCan = document.createElement('canvas');
+            notanCan.width = W;
+            notanCan.height = H;
+            const nCtx = notanCan.getContext('2d');
+            const imgData = nCtx.createImageData(W, H);
+            const d = imgData.data;
+
+            const thresh = state.notanThreshold;
+            const threeTone = state.notanThreeTone;
+
+            for (let i = 0; i < W * H; i++) {
+                const l = lumMap[i];
+                let out = 245;
+                if (threeTone) {
+                    if (l < thresh - 35) out = 16;
+                    else if (l < thresh + 35) out = 130;
+                    else out = 245;
+                } else {
+                    out = l < thresh ? 16 : 245;
+                }
+                d[i * 4]     = out;
+                d[i * 4 + 1] = out;
+                d[i * 4 + 2] = out - 3;
+                d[i * 4 + 3] = 255;
+            }
+            nCtx.putImageData(imgData, 0, 0);
+
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(notanCan, 0, 0);
+
+            // Draw Structural Bounding Boxes around visual masses
+            if (state.notanShowBoxes) {
+                ctx.strokeStyle = '#ff3b00';
+                ctx.lineWidth = 1.5;
+                ctx.font = 'bold 10px JetBrains Mono, monospace';
+                analysisData.blobs.forEach((b, idx) => {
+                    ctx.strokeRect(b.x, b.y, b.w, b.h);
+                    ctx.fillStyle = 'rgba(255, 59, 0, 0.10)';
+                    ctx.fillRect(b.x, b.y, b.w, b.h);
+                    ctx.fillStyle = '#ff3b00';
+                    ctx.fillText(`M${idx + 1}`, b.x + 4, b.y + 12);
+                });
+            }
+
+            // Draw Swiss Optical Center Axis vs Actual Center of Gravity (CoG)
+            const optX = W * 0.5;
+            const optY = H * 0.45;
+            const cogX = analysisData.cogX * W;
+            const cogY = analysisData.cogY * H;
+
+            // Optical Target Crosshair
+            ctx.strokeStyle = 'rgba(0, 229, 255, 0.55)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(optX, 0); ctx.lineTo(optX, H);
+            ctx.moveTo(0, optY); ctx.lineTo(W, optY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Vector Offset Line from Optical Center to Actual CoG
+            ctx.strokeStyle = '#00e5ff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(optX, optY);
+            ctx.lineTo(cogX, cogY);
+            ctx.stroke();
+
+            // CoG Marker
+            ctx.fillStyle = '#00e5ff';
+            ctx.beginPath();
+            ctx.arc(cogX, cogY, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#0d0e11';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.fillStyle = '#13151a';
+            ctx.fillRect(cogX + 12, cogY - 11, 134, 22);
+            ctx.strokeStyle = '#00e5ff';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(cogX + 12, cogY - 11, 134, 22);
+            ctx.fillStyle = '#00e5ff';
+            ctx.font = 'bold 10px JetBrains Mono, monospace';
+            ctx.fillText(`ŤAŽISKO (Δ ${analysisData.metrics.cogDeviationPct}%)`, cogX + 18, cogY + 3);
+
+            ctx.restore();
+        }
+
+        // MODE 04: EDGE TENSION, TANGENTS & HIGH-FREQUENCY CLUTTER
+        function renderTensionAndEntropy(ctx, alpha) {
+            const sobelMap = analysisData.sobelMap;
+            if (!sobelMap) return;
+
+            const marginPx = Math.round(Math.min(W, H) * (state.marginZonePct / 100));
+
+            const edgeCan = document.createElement('canvas');
+            edgeCan.width = W;
+            edgeCan.height = H;
+            const eCtx = edgeCan.getContext('2d');
+            const imgData = eCtx.createImageData(W, H);
+            const d = imgData.data;
+
+            for (let y = 0; y < H; y++) {
+                for (let x = 0; x < W; x++) {
+                    const idx = y * W + x;
+                    const mag = sobelMap[idx];
+                    const inMargin = (x < marginPx || x >= W - marginPx || y < marginPx || y >= H - marginPx);
+
+                    if (inMargin && mag > 0.32) {
+                        // Critical margin tangent hit -> bright warning red
+                        d[idx * 4]     = 255;
+                        d[idx * 4 + 1] = 40;
+                        d[idx * 4 + 2] = 0;
+                        d[idx * 4 + 3] = 255;
+                    } else {
+                        // Normal Sobel edge energy -> cyan/white technical trace
+                        const v = Math.round(mag * 255);
+                        d[idx * 4]     = Math.round(v * 0.2);
+                        d[idx * 4 + 1] = Math.round(v * 0.9);
+                        d[idx * 4 + 2] = v;
+                        d[idx * 4 + 3] = 240;
+                    }
+                }
+            }
+            eCtx.putImageData(imgData, 0, 0);
+
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(edgeCan, 0, 0);
+
+            // Draw Safety Margin Guide Box
+            ctx.strokeStyle = '#ffb800';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([6, 4]);
+            ctx.strokeRect(marginPx, marginPx, W - marginPx * 2, H - marginPx * 2);
+            ctx.setLineDash([]);
+
+            // Highlight Margin Danger Zone tint
+            ctx.fillStyle = 'rgba(255, 59, 0, 0.14)';
+            ctx.fillRect(0, 0, W, marginPx);
+            ctx.fillRect(0, H - marginPx, W, marginPx);
+            ctx.fillRect(0, marginPx, marginPx, H - marginPx * 2);
+            ctx.fillRect(W - marginPx, marginPx, marginPx, H - marginPx * 2);
+
+            ctx.fillStyle = '#ffb800';
+            ctx.font = 'bold 10px JetBrains Mono, monospace';
+            ctx.fillText(`BEZPEČNÁ ZÓNA OREZU (${state.marginZonePct}%)`, marginPx + 8, marginPx + 14);
+            ctx.restore();
+        }
+
+        // --- 5. TELEMETRY READOUTS & OCKHAM'S VERDICT GENERATOR ---
+        function updateTelemetryUI() {
+            const m = analysisData.metrics;
+
+            document.getElementById('hdr-score').textContent = `${m.overallScore} / 100`;
+            document.getElementById('metric-whitespace').textContent = `${m.whitespacePct} %`;
+            document.getElementById('metric-darkmass').textContent = `${m.darkMassPct} %`;
+            document.getElementById('bar-darkmass').style.width = `${m.darkMassPct}%`;
+            document.getElementById('bar-whitespace').style.width = `${m.whitespacePct}%`;
+
+            document.getElementById('metric-focus').textContent = `${m.focusDominancePct} %`;
+            document.getElementById('bar-focus').style.width = `${m.focusDominancePct}%`;
+            document.getElementById('metric-focus-label').textContent =
+                m.focusDominancePct >= 42 ? 'Silná dominanta' : 'Rozptýlená pozornosť';
+
+            document.getElementById('metric-clutter').textContent = `${m.clutterScore} / 100`;
+            document.getElementById('bar-clutter').style.width = `${m.clutterScore}%`;
+            document.getElementById('metric-blobs').textContent = `${m.blobCount} ostrovčekov`;
+
+            document.getElementById('metric-cog').textContent = `Δ ${m.cogDeviationPct} %`;
+            document.getElementById('metric-cog-dir').textContent = m.cogDirection;
+
+            const marginEl = document.getElementById('metric-margin');
+            marginEl.textContent = `${m.marginTensionPct} %`;
+            marginEl.className = `font-mono text-sm font-bold mt-1 ${m.marginTensionPct > 20 ? 'text-ockham-accent' : 'text-ockham-ok'}`;
+            document.getElementById('metric-margin-status').textContent =
+                m.marginTensionPct > 20 ? 'Kritické tangenty!' : 'Čistý okraj';
+
+            // Build Ockham's Functional Critique Cards
+            const verdicts = [];
+
+            // 1. Negative Space Critique
+            if (m.whitespacePct < 30) {
+                verdicts.push({
+                    level: 'crit',
+                    title: 'Klaustrofóbia vo formáte',
+                    desc: `Negatívny priestor tvorí len ${m.whitespacePct} %. Plagát sa dusí vlastnou hmotou — vyhoď aspoň tretinu dekorácií, nech typografia dýcha.`
+                });
+            } else if (m.whitespacePct > 84) {
+                verdicts.push({
+                    level: 'warn',
+                    title: 'Podvýživená kontrastná hmota',
+                    desc: `Voľná plocha presahuje ${m.whitespacePct} %. Minimalizmus je cnosť, ale uisti sa, že hlavný prvok nepôsobí z diaľky ako náhodná špinka.`
+                });
+            } else {
+                verdicts.push({
+                    level: 'ok',
+                    title: 'Zdravá ekonómia plochy (Notan)',
+                    desc: `Pomer aktívnej hmoty (${m.darkMassPct} %) a negatívneho priestoru (${m.whitespacePct} %) drží pevnú architektonickú rovnováhu.`
+                });
+            }
+
+            // 2. Hierarchy & Saliency Critique
+            if (m.focusDominancePct < 36) {
+                verdicts.push({
+                    level: 'crit',
+                    title: 'Anarchia v prvej sekunde',
+                    desc: `Štyri body fixácie majú takmer rovnakú váhu. Oko diváka blúdi bez vodcu — urči jedného vizuálneho diktátora a zvyšok stlm.`
+                });
+            } else {
+                verdicts.push({
+                    level: 'ok',
+                    title: 'Jednoznačná vstupná brána',
+                    desc: `Prvá sakadická fixácia s istotou preberá ${m.focusDominancePct}% dominanciu. Hierarchia funguje v prvých 200 milisekundách.`
+                });
+            }
+
+            // 3. Edge Tension & Tangents Critique
+            if (m.marginTensionPct > 20) {
+                verdicts.push({
+                    level: 'crit',
+                    title: 'Neúmyselné tangenty pri oreze',
+                    desc: `V bezpečnostnej zóne okraja je ${m.marginTensionPct}% tenzia. Prvky sa bolestivo lepia na hranu formátu — buď priznaj čistú spadávku, alebo ustúp do mriežky.`
+                });
+            }
+
+            // 4. Visual Clutter / Islands Critique
+            if (m.clutterScore > 48 || m.blobCount > 9) {
+                verdicts.push({
+                    level: 'warn',
+                    title: 'Fragmentácia na ostrovčeky',
+                    desc: `Detegovaných ${m.blobCount} oddelených blokov (šum ${m.clutterScore}/100). Zlúč roztrúsené texty do jedného kompaktného švajčiarskeho bloku.`
+                });
+            } else if (verdicts.length < 3) {
+                verdicts.push({
+                    level: 'ok',
+                    title: 'Schválené Ockhamovou britvou',
+                    desc: `Nízka entropia (${m.clutterScore}/100) a len ${m.blobCount} nosné hmoty. Nič tu nie je navyše — forma slúži funkcii.`
+                });
+            }
+
+            const listEl = document.getElementById('verdict-list');
+            listEl.innerHTML = verdicts.map(v => {
+                const badgeColor = v.level === 'crit'
+                    ? 'bg-ockham-accent text-white'
+                    : (v.level === 'warn' ? 'bg-ockham-warn text-black' : 'bg-ockham-ok text-black');
+                const borderColor = v.level === 'crit'
+                    ? 'border-ockham-accent/60'
+                    : (v.level === 'warn' ? 'border-ockham-warn/60' : 'border-ockham-border');
+                const tag = v.level === 'crit' ? 'KRITICKÉ' : (v.level === 'warn' ? 'VAROVANIE' : 'V PORIADKU');
+
+                return `
+                    <div class="bg-ockham-surface border ${borderColor} rounded p-2.5 space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-ockham-text">${v.title}</span>
+                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded ${badgeColor}">${tag}</span>
+                        </div>
+                        <p class="text-[11px] text-ockham-muted leading-relaxed">${v.desc}</p>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // --- 6. EXPORT COMPOSITE DIAGNOSTIC SHEET (.PNG) ---
+        function exportDiagnosticSheet() {
+            const pad = 40;
+            const gap = 30;
+            const footerH = 190;
+            const outW = pad * 2 + W * 2 + gap;
+            const outH = pad * 2 + H + footerH;
+
+            const outCan = document.createElement('canvas');
+            outCan.width = outW;
+            outCan.height = outH;
+            const ctx = outCan.getContext('2d');
+
+            // Studio Dark Background
+            ctx.fillStyle = '#0d0e11';
+            ctx.fillRect(0, 0, outW, outH);
+
+            // Header Title
+            ctx.fillStyle = '#f2f2ee';
+            ctx.font = 'bold 16px JetBrains Mono, monospace';
+            ctx.fillText('OCKHAM // LAB — DIAGNOSTICKÝ PROTOKOL ROZLOŽENIA', pad, 26);
+
+            // Left: Original Image
+            ctx.drawImage(srcCanvas, pad, pad);
+            ctx.strokeStyle = '#262930';
+            ctx.strokeRect(pad, pad, W, H);
+
+            // Right: Active Analytical Layer
+            ctx.drawImage(mainCanvas, pad + W + gap, pad);
+            ctx.strokeStyle = '#ff3b00';
+            ctx.strokeRect(pad + W + gap, pad, W, H);
+
+            // Bottom Telemetry Box
+            const boxY = pad + H + 24;
+            ctx.fillStyle = '#13151a';
+            ctx.fillRect(pad, boxY, outW - pad * 2, footerH - 34);
+            ctx.strokeStyle = '#262930';
+            ctx.strokeRect(pad, boxY, outW - pad * 2, footerH - 34);
+
+            const m = analysisData.metrics;
+            ctx.fillStyle = '#00e5ff';
+            ctx.font = 'bold 14px JetBrains Mono, monospace';
+            ctx.fillText(`SKÓRE ČISTOTY: ${m.overallScore}/100   |   NEGATÍVNY PRIESTOR: ${m.whitespacePct}%   |   FOKUS #1: ${m.focusDominancePct}%   |   ŠUM: ${m.clutterScore}/100   |   TENZIA OKRAJA: ${m.marginTensionPct}%`, pad + 20, boxY + 36);
+
+            ctx.fillStyle = '#858a96';
+            ctx.font = '12px JetBrains Mono, monospace';
+            ctx.fillText(`Aktívna diagnostická vrstva: ${document.getElementById('viewport-mode-title').textContent.trim()}`, pad + 20, boxY + 68);
+            ctx.fillText(`Optické ťažisko: odchýlka Δ ${m.cogDeviationPct}% (${m.cogDirection}) • Počet konštrukčných ostrovčekov: ${m.blobCount}`, pad + 20, boxY + 94);
+
+            ctx.fillStyle = '#ff3b00';
+            ctx.fillText('„Forma nasleduje funkciu. Všetko, čo nepodporuje čitateľnosť a hierarchiu, je vizuálny šum.“', pad + 20, boxY + 128);
+
+            outCan.toBlob((blob) => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `ockham-diagnostika-${state.mode}.png`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('Diagnostický protokol (.PNG) bol stiahnutý.');
+            }, 'image/png');
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast-msg');
+            t.textContent = msg;
+            t.style.opacity = '1';
+            setTimeout(() => { t.style.opacity = '0'; }, 2800);
+        }
+
+        // --- 7. UI EVENT LISTENERS & INTERACTION ---
+        const MODE_TITLES = {
+            saliency: '01 // SALIENCY & SAKADICKÁ DRÁHA (ITTI-KOCH MODEL)',
+            fovea:    '02 // FOVEÁLNY KUŽEĽ (2°) & PERIFÉRNY ROZPAD',
+            notan:    '03 // NOTAN REDUKCIA, HMOTY & OPTICKÉ ŤAŽISKO',
+            tension:  '04 // DETEKTOR TENZIE PRI OREZE & VIZUÁLNEJ ENTROPIE'
+        };
+
+        function switchMode(newMode) {
+            state.mode = newMode;
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.mode === newMode);
+            });
+            document.getElementById('viewport-mode-title').textContent = MODE_TITLES[newMode];
+            document.getElementById('active-mode-tag').textContent = newMode.toUpperCase();
+
+            document.getElementById('ctrl-saliency').classList.toggle('hidden', newMode !== 'saliency');
+            document.getElementById('ctrl-fovea').classList.toggle('hidden', newMode !== 'fovea');
+            document.getElementById('ctrl-notan').classList.toggle('hidden', newMode !== 'notan');
+            document.getElementById('ctrl-tension').classList.toggle('hidden', newMode !== 'tension');
+
+            renderActiveMode();
+        }
+
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => switchMode(btn.dataset.mode));
+        });
+
+        // Keyboard shortcuts 1-4
+        window.addEventListener('keydown', (e) => {
+            if (e.key === '1') switchMode('saliency');
+            if (e.key === '2') switchMode('fovea');
+            if (e.key === '3') switchMode('notan');
+            if (e.key === '4') switchMode('tension');
+        });
+
+        // Sample selection
+        document.getElementById('select-sample').addEventListener('change', (e) => {
+            state.foveaLocked = false;
+            generateSamplePoster(e.target.value);
+        });
+
+        // File upload & Drag-and-Drop
+        function handleImageFile(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    // Scale image to fit max 720px on longest side while preserving aspect ratio
+                    const maxDim = 780;
+                    const scale = Math.min(maxDim / img.width, maxDim / img.height);
+                    W = Math.max(200, Math.round(img.width * scale));
+                    H = Math.max(200, Math.round(img.height * scale));
+                    srcCanvas.width = W;
+                    srcCanvas.height = H;
+                    mainCanvas.width = W;
+                    mainCanvas.height = H;
+                    document.getElementById('hdr-dimensions').textContent = `${img.width} × ${img.height} px`;
+
+                    srcCtx.drawImage(img, 0, 0, W, H);
+                    state.foveaLocked = false;
+                    runFullNeuroAnalysis();
+                    showToast(`Návrh "${file.name}" bol zanalyzovaný.`);
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        document.getElementById('input-file').addEventListener('change', (e) => {
+            handleImageFile(e.target.files[0]);
+        });
+
+        window.addEventListener('dragover', (e) => e.preventDefault());
+        window.addEventListener('drop', (e) => {
+            e.preventDefault();
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                handleImageFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        // Interactive Mouse Coordinates & Fovea Movement on Canvas
+        mainCanvas.addEventListener('mousemove', (e) => {
+            const rect = mainCanvas.getBoundingClientRect();
+            const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+
+            document.getElementById('coord-readout').textContent =
+                `X: ${Math.round(nx * 100)}% Y: ${Math.round(ny * 100)}%`;
+
+            if (state.mode === 'fovea' && !state.foveaLocked) {
+                state.foveaX = nx;
+                state.foveaY = ny;
+                renderActiveMode();
+            }
+        });
+
+        mainCanvas.addEventListener('click', (e) => {
+            if (state.mode === 'fovea') {
+                const rect = mainCanvas.getBoundingClientRect();
+                state.foveaX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                state.foveaY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+                state.foveaLocked = !state.foveaLocked;
+                renderActiveMode();
+            }
+        });
+
+        // Sliders & Checkboxes
+        document.getElementById('slider-opacity').addEventListener('input', (e) => {
+            state.overlayOpacity = parseInt(e.target.value, 10) / 100;
+            document.getElementById('val-opacity').textContent = `${e.target.value} %`;
+            renderActiveMode();
+        });
+
+        document.getElementById('slider-sal-color').addEventListener('input', (e) => {
+            state.saliencyColorWeight = parseFloat(e.target.value);
+            document.getElementById('val-sal-color').textContent = `${state.saliencyColorWeight.toFixed(1)}×`;
+            runFullNeuroAnalysis();
+        });
+
+        document.getElementById('chk-saccades').addEventListener('change', (e) => {
+            state.showSaccades = e.target.checked;
+            renderActiveMode();
+        });
+
+        document.getElementById('slider-fovea-rad').addEventListener('input', (e) => {
+            state.foveaRadiusPct = parseInt(e.target.value, 10);
+            document.getElementById('val-fovea-rad').textContent = `${state.foveaRadiusPct} %`;
+            renderActiveMode();
+        });
+
+        document.getElementById('chk-distance-test').addEventListener('change', (e) => {
+            state.distanceTest10m = e.target.checked;
+            renderActiveMode();
+        });
+
+        document.getElementById('slider-notan-thresh').addEventListener('input', (e) => {
+            state.notanThreshold = parseInt(e.target.value, 10);
+            document.getElementById('val-notan-thresh').textContent = state.notanThreshold;
+            computeNotanAndMetrics();
+            renderActiveMode();
+        });
+
+        document.getElementById('chk-notan-3tone').addEventListener('change', (e) => {
+            state.notanThreeTone = e.target.checked;
+            renderActiveMode();
+        });
+
+        document.getElementById('chk-notan-boxes').addEventListener('change', (e) => {
+            state.notanShowBoxes = e.target.checked;
+            renderActiveMode();
+        });
+
+        document.getElementById('slider-margin-zone').addEventListener('input', (e) => {
+            state.marginZonePct = parseInt(e.target.value, 10);
+            document.getElementById('val-margin-zone').textContent = `${state.marginZonePct} %`;
+            computeNotanAndMetrics();
+            renderActiveMode();
+        });
+
+        // Hold to compare original
+        const btnHoldOrig = document.getElementById('btn-hold-orig');
+        btnHoldOrig.addEventListener('mousedown', () => {
+            state.showOriginalOnly = true;
+            renderActiveMode();
+        });
+        window.addEventListener('mouseup', () => {
+            if (state.showOriginalOnly) {
+                state.showOriginalOnly = false;
+                renderActiveMode();
+            }
+        });
+        btnHoldOrig.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            state.showOriginalOnly = true;
+            renderActiveMode();
+        });
+        window.addEventListener('touchend', () => {
+            if (state.showOriginalOnly) {
+                state.showOriginalOnly = false;
+                renderActiveMode();
+            }
+        });
+
+        document.getElementById('btn-export-report').addEventListener('click', exportDiagnosticSheet);
+
+        // Initialize with Balanced Swiss Poster
+        window.onload = () => {
+            generateSamplePoster('swiss');
+        };
+    </script>
+</body>
+</html>
